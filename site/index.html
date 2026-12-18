@@ -144,6 +144,8 @@ legend{font-weight:600;margin-bottom:4px;padding:0}
 const $=i=>document.getElementById(i);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let A=[],S=[],AS=null;
+// Drop reissue labels such as "- Remastered 2009" from song titles
+const tidy=t=>String(t).replace(/\s+-\s+(\d{4}\s+)?(Remaster(ed)?|Remasterizado)(\s+\d{4})?(\s+Version)?$/i,'').trim();
 const LAB={listen:'Monthly listeners',hlA:'Higher or lower',hlS:'Higher or lower',ord:'Chart order',year:'Release year',top5:'Genre top 5',sguess:'Song streams'};
 const GL={pop:'pop',hiphop:'hip-hop & R&B',rock:'rock & indie',dance:'dance & electronic',latin:'Latin',classic:'classics & Christmas',india:'Indian film music',country:'country'};
 const lsGet=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
@@ -330,7 +332,7 @@ const lc=s=>String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,
 function allArtists(){return A.concat(mine.filter(m=>!A.some(a=>a.n===m.n)))}
 function songsFor(name){
   const e=AS&&AS[name];
-  if(e&&e.s&&e.s.length)return{full:true,list:e.s.map(([t,v,f])=>({a:name,t,v,f:!!f}))};
+  if(e&&e.s&&e.s.length)return{full:true,list:e.s.map(([t,v,f])=>({a:name,t:tidy(t),v,f:!!f}))};
   return{full:false,list:S.filter(s=>s.a===name).map(s=>({a:s.a,t:s.t,v:s.v,f:false}))}}
 
 async function search(qs){
@@ -385,7 +387,7 @@ async function load(){
     const[ra,rs]=await Promise.all(['artists','songs'].map(n=>fetch(`data/${n}.json`,{cache:'no-cache'})));
     if(!ra.ok||!rs.ok)throw new Error('missing data');
     const ja=await ra.json(),js=await rs.json();
-    A=ja.artists.filter(a=>a&&a.n&&a.v>0);S=js.songs.filter(s=>s&&s.t&&s.v>0);
+    A=ja.artists.filter(a=>a&&a.n&&a.v>0);S=js.songs.filter(s=>s&&s.t&&s.v>0);S.forEach(s=>s.t=tidy(s.t));
     const d=new Date(ja.updated+'T12:00:00');
     $('updated').textContent=isNaN(d)?String(ja.updated):d.toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'});
     return true
