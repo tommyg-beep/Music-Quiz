@@ -14,10 +14,16 @@ A quiz game built on real Spotify numbers: guess artists' monthly listeners, pla
 
 Go to **Actions** → **Update Spotify figures and deploy** → **Run workflow**.
 
+## Genres
+
+Genres come from MusicBrainz, the free open music database: each night the script looks up any artist it hasn't seen before (using their Spotify ID) and stores the answer in `meta/auto-genres.json`. A song takes its main artist's genre. Hand-made tags in the files below always win, so you can correct anything MusicBrainz gets wrong.
+
+The "Genre top 5" round only uses a genre when nearly every artist or song ranked above its fifth entry has a known genre, so an untagged entry can't secretly belong in the answer.
+
 ## Editing genres and release years
 
 Spotify figures update automatically, but genres and release years come from two files you can edit on GitHub:
 
-- `meta/artist-genres.csv` — artist name and genre (`pop`, `hiphop`, `rock`, `dance`, `latin`, `classic`, `india`).
+- `meta/artist-genres.csv` — artist name and genre (`pop`, `hiphop`, `rock`, `dance`, `latin`, `country`, `classic`, `india`).
 - `meta/song-meta.csv` — main artist, song title, release year and genre. Only songs listed here appear in "Guess the release year" rounds and genre filters.
 - `meta/exclude.txt` — names to leave out (soundtracks, white-noise tracks and so on).

@@ -2,46 +2,66 @@
 
 Runs nightly in GitHub Actions. If anything looks wrong (site down, layout changed,
 too few rows), it exits with an error and leaves the existing data untouched.
+
+Genres come from three places, in this order of priority:
+  1. meta/song-meta.csv (songs) and meta/artist-genres.csv (artists): hand-made tags.
+  2. meta/auto-genres.json: genres looked up on MusicBrainz via each artist's Spotify ID.
+     Each run looks up artists it hasn't seen yet, biggest first, within a time budget,
+     so the first run or two fill it in and later runs only check newcomers.
+  3. Otherwise blank (the quiz leaves those out of genre rounds).
 """
 import csv
 import json
+import os
 import re
 import sys
+import time
+import urllib.error
+import urllib.parse
 import urllib.request
-from datetime import date
+from datetime import date, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "site" / "data"
 META = ROOT / "meta"
-UA = "music-quiz-nightly/1.0 (+https://github.com/tommyg-beep/Music-Quiz)"
+CACHE = META / "auto-genres.json"
+UA = "music-quiz-nightly/1.1 (+https://github.com/tommyg-beep/Music-Quiz)"
 MAX_ARTISTS = 5000  # effectively "everything kworb lists"
 MAX_SONGS = 5000
+LOOKUP_BUDGET_S = float(os.environ.get("GENRE_BUDGET_MIN", "50")) * 60
+RETRY_BLANK_AFTER_DAYS = 90
+MB = "https://musicbrainz.org/ws/2/"
+SPOTIFY_ID = re.compile(r"artist/([0-9A-Za-z]{22})")
 
 
 def fetch(url):
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json, text/html"})
     with urllib.request.urlopen(req, timeout=60) as r:
         return r.read().decode("utf-8", "replace")
 
 
 class Rows(HTMLParser):
-    """Collects table rows as lists of cell texts."""
+    """Collects table rows as lists of (cell text, links in the cell)."""
 
     def __init__(self):
         super().__init__()
-        self.rows, self.row, self.cell = [], None, None
+        self.rows, self.row, self.cell, self.links = [], None, None, None
 
     def handle_starttag(self, tag, attrs):
         if tag == "tr":
             self.row = []
         elif tag in ("td", "th") and self.row is not None:
-            self.cell = []
+            self.cell, self.links = [], []
+        elif tag == "a" and self.cell is not None:
+            href = dict(attrs).get("href")
+            if href:
+                self.links.append(href)
 
     def handle_endtag(self, tag):
         if tag in ("td", "th") and self.row is not None and self.cell is not None:
-            self.row.append(" ".join("".join(self.cell).split()))
+            self.row.append((" ".join("".join(self.cell).split()), self.links))
             self.cell = None
         elif tag == "tr" and self.row is not None:
             if self.row:
@@ -57,19 +77,27 @@ NUM = re.compile(r"^\d{1,3}(,\d{3})+$|^\d+$")
 
 
 def rows_with_value(html):
-    """Yield (text cell, first big number after it) for each data row."""
+    """Yield (text cell, first big number after it, links in the text cell) for each data row."""
     p = Rows()
     p.feed(html)
     for row in p.rows:
-        for i, c in enumerate(row):
+        for i, (c, links) in enumerate(row):
             if c and not NUM.match(c) and re.search(r"[^\W\d_]", c):
-                for later in row[i + 1:]:
+                for later, _ in row[i + 1:]:
                     if NUM.match(later):
                         v = int(later.replace(",", ""))
                         if v >= 1000:
-                            yield c, v
+                            yield c, v, links
                         break
                 break
+
+
+def spotify_id(links):
+    for h in links:
+        m = SPOTIFY_ID.search(h)
+        if m:
+            return m.group(1)
+    return ""
 
 
 def norm(s):
@@ -79,24 +107,98 @@ def norm(s):
     return re.sub(r"[^0-9a-z\u00c0-\u024f]+", "", s)
 
 
+# ---- Genre buckets -------------------------------------------------------------
+# Each MusicBrainz genre/tag goes to the first bucket with a matching keyword.
+RULES = [
+    ("india", ["filmi", "bollywood", "indian", "tamil", "telugu", "punjabi", "bhangra", "hindi", "desi", "kannada", "malayalam", "sufi", "ghazal"]),
+    ("latin", ["latin", "reggaeton", "urbano", "bachata", "salsa", "cumbia", "corrido", "regional mexican", "banda", "norteño", "norteno",
+               "dembow", "sertanejo", "mpb", "funk carioca", "brazilian", "mariachi", "ranchera", "tango", "merengue", "música mexicana", "sierreño"]),
+    ("country", ["country", "americana", "bluegrass"]),
+    ("hiphop", ["hip hop", "hip-hop", "rap", "trap", "drill", "r&b", "rnb", "rhythm and blues", "grime", "soul"]),
+    ("pop", ["dance-pop", "dance pop", "electropop", "synth-pop", "synthpop", "k-pop", "j-pop", "teen pop", "afrobeats", "afropop", "afro pop"]),
+    ("dance", ["electronic", "edm", "house", "techno", "trance", "dubstep", "electro", "drum and bass", "eurodance", "big room", "dance"]),
+    ("rock", ["rock", "indie", "alternative", "metal", "punk", "grunge", "emo", "britpop", "shoegaze", "folk", "singer-songwriter"]),
+    ("classic", ["christmas", "vocal jazz", "swing", "crooner", "easy listening", "traditional pop", "big band", "jazz"]),
+    ("pop", ["pop"]),
+]
+
+
+def bucket_for_tag(name):
+    name = name.lower()
+    for b, words in RULES:
+        if any(w in name for w in words):
+            return b
+    return None
+
+
+def bucket(genres, tags):
+    score, order = {}, []
+    for items, mult in ((genres or [], 2), (tags or [], 1)):
+        for t in items:
+            b = bucket_for_tag(t.get("name", ""))
+            c = int(t.get("count", 0) or 0)
+            w = (c if c > 0 else (1 if c == 0 else 0)) * mult
+            if not b or not w:
+                continue
+            if b not in score:
+                order.append(b)
+            score[b] = score.get(b, 0) + w
+    if not score:
+        return ""
+    return max(order, key=lambda b: (score[b], -order.index(b)))
+
+
+def mb_get(path, params):
+    url = MB + path + "?" + urllib.parse.urlencode({**params, "fmt": "json"})
+    for attempt in range(3):
+        time.sleep(1.1)  # MusicBrainz asks for at most one request a second
+        try:
+            return json.loads(fetch(url))
+        except urllib.error.HTTPError as e:
+            if e.code in (400, 404):
+                return None
+            if e.code in (429, 503):
+                time.sleep(5 * (attempt + 1))
+                continue
+            raise
+    raise RuntimeError("MusicBrainz is not answering")
+
+
+def lookup(sid, name):
+    """Return (MusicBrainz id, genre bucket) for a Spotify artist."""
+    r = mb_get("url", {"resource": f"https://open.spotify.com/artist/{sid}", "inc": "artist-rels"})
+    for rel in (r or {}).get("relations", []):
+        if rel.get("artist"):
+            mbid = rel["artist"]["id"]
+            a = mb_get("artist/" + mbid, {"inc": "genres tags"}) or {}
+            return mbid, bucket(a.get("genres"), a.get("tags"))
+    q = name.replace('"', "")
+    s = mb_get("artist", {"query": f'artist:"{q}"', "limit": 5}) or {}
+    for a in s.get("artists", []):
+        if norm(a.get("name", "")) == norm(name) and int(a.get("score", 0)) >= 95:
+            return a["id"], bucket([], a.get("tags"))
+    return "", ""
+
+
 def main():
+    today = date.today()
     exclude = {norm(x) for x in (META / "exclude.txt").read_text("utf8").splitlines() if x.strip()}
-    genres = {norm(r["artist"]): r["genre"] for r in csv.DictReader(open(META / "artist-genres.csv", encoding="utf8"))}
-    meta = list(csv.DictReader(open(META / "song-meta.csv", encoding="utf8")))
-    by_pair = {(norm(m["artist"]), norm(m["title"])): m for m in meta}
+    manual = {norm(r["artist"]): r["genre"] for r in csv.DictReader(open(META / "artist-genres.csv", encoding="utf8"))}
+    meta = {(norm(m["artist"]), norm(m["title"])): m for m in csv.DictReader(open(META / "song-meta.csv", encoding="utf8"))}
+    cache = json.loads(CACHE.read_text("utf8")) if CACHE.exists() else {}
 
     artists, seen = [], set()
-    for name, v in rows_with_value(fetch("https://kworb.net/spotify/listeners.html")):
+    for name, v, links in rows_with_value(fetch("https://kworb.net/spotify/listeners.html")):
         k = norm(name)
         if not k or k in exclude or k in seen:
             continue
         seen.add(k)
-        artists.append({"n": name, "v": v, "g": genres.get(k, "")})
+        artists.append({"n": name, "v": v, "id": spotify_id(links)})
         if len(artists) >= MAX_ARTISTS:
             break
 
     songs, seen = [], set()
-    for text, v in rows_with_value(fetch("https://kworb.net/spotify/songs.html")):
+    for text, v, links in rows_with_value(fetch("https://kworb.net/spotify/songs.html")):
         if " - " not in text:
             continue
         a, t = text.split(" - ", 1)
@@ -104,8 +206,7 @@ def main():
         if ka in exclude or "whitenoise" in kt or (ka, kt) in seen:
             continue
         seen.add((ka, kt))
-        m = by_pair.get((ka, kt))
-        songs.append({"a": a, "t": t, "v": v, "y": int(m["year"]) if m else 0, "g": m["genre"] if m else ""})
+        songs.append({"a": a, "t": t, "v": v, "aid": spotify_id(links)})
         if len(songs) >= MAX_SONGS:
             break
 
@@ -123,15 +224,63 @@ def main():
         print("Not updating:", "; ".join(problems), file=sys.stderr)
         sys.exit(1)
 
-    today = date.today().isoformat()
-    for name, key, rows in (("artists", "artists", artists), ("songs", "songs", songs)):
+    # Look up genres for artists not seen before, biggest first.
+    queue, queued = [], set()
+
+    def add(sid, name):
+        if sid and sid not in queued and norm(name) not in manual:
+            queued.add(sid)
+            queue.append((sid, name))
+
+    for x in artists[:600]:
+        add(x["id"], x["n"])
+    for s in songs[:600]:
+        add(s["aid"], s["a"])
+    for x in artists[600:]:
+        add(x["id"], x["n"])
+    for s in songs[600:]:
+        add(s["aid"], s["a"])
+
+    stale = (today - timedelta(days=RETRY_BLANK_AFTER_DAYS)).isoformat()
+    todo = [(sid, n) for sid, n in queue if sid not in cache or (not cache[sid].get("g") and cache[sid].get("d", "") < stale)]
+    start, done = time.time(), 0
+    for sid, name in todo:
+        if time.time() - start > LOOKUP_BUDGET_S:
+            break
+        try:
+            mbid, g = lookup(sid, name)
+        except Exception as e:  # network trouble: keep what we have, try again tomorrow
+            print(f"Stopping genre lookups: {e}", file=sys.stderr)
+            break
+        cache[sid] = {"n": name, "g": g, "mb": mbid, "d": today.isoformat()}
+        done += 1
+        if done % 100 == 0:
+            print(f"  looked up {done} of {len(todo)} artists", flush=True)
+    CACHE.write_text("{\n" + ",\n".join(f"{json.dumps(k)}:{json.dumps(cache[k], ensure_ascii=False)}" for k in sorted(cache)) + "\n}\n", "utf8")
+
+    def artist_genre(sid, name):
+        return manual.get(norm(name)) or (cache.get(sid) or {}).get("g", "")
+
+    out_a = [{"n": x["n"], "v": x["v"], "g": artist_genre(x["id"], x["n"])} for x in artists]
+    out_s = []
+    for s in songs:
+        m = meta.get((norm(s["a"]), norm(s["t"])))
+        out_s.append({"a": s["a"], "t": s["t"], "v": s["v"], "y": int(m["year"]) if m else 0,
+                      "g": (m["genre"] if m and m["genre"] else artist_genre(s["aid"], s["a"]))})
+
+    for name, rows in (("artists", out_a), ("songs", out_s)):
         (DATA / f"{name}.json").write_text(
-            json.dumps({"updated": today, "source": "kworb.net", key: rows}, ensure_ascii=False, separators=(",", ":")),
+            json.dumps({"updated": today.isoformat(), "source": "kworb.net", name: rows}, ensure_ascii=False, separators=(",", ":")),
             "utf8",
         )
-    dated = sum(1 for s in songs if s["y"])
-    print(f"Updated {len(artists)} artists and {len(songs)} songs ({dated} with release year).")
-    print("Top artist:", artists[0]["n"], artists[0]["v"], "| Top song:", songs[0]["a"], "-", songs[0]["t"], songs[0]["v"])
+
+    left = len([1 for sid, n in queue if sid not in cache])
+    print(f"Updated {len(out_a)} artists and {len(out_s)} songs ({sum(1 for s in out_s if s['y'])} with release year).")
+    print(f"Genre lookups this run: {done}; still to look up: {left}.")
+    for label, rows in (("artists", out_a), ("songs", out_s)):
+        for n in (100, 500, len(rows)):
+            print(f"  {label} top {n}: {sum(1 for r in rows[:n] if r['g'])} with a genre")
+    print("Top artist:", out_a[0]["n"], out_a[0]["v"], "| Top song:", out_s[0]["a"], "-", out_s[0]["t"], out_s[0]["v"])
 
 
 if __name__ == "__main__":
