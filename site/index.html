@@ -91,6 +91,7 @@ legend{font-weight:600;margin-bottom:4px;padding:0}
 <div class="grid">
 <label class="f">Players, separated by commas<input id="players" type="text" value="Player 1, Player 2" autocomplete="off"></label>
 <label class="f">Questions per game<select id="nq"><option>5</option><option selected>10</option><option>15</option><option>20</option></select></label>
+<label class="f">Difficulty<select id="level"><option value="150">Big names only</option><option value="750" selected>Mainstream</option><option value="0">Everyone (deep cuts)</option></select></label>
 <label class="f">Genre<select id="genre">
 <option value="all">All genres</option><option value="pop">Pop</option><option value="hiphop">Hip-hop &amp; R&amp;B</option><option value="rock">Rock &amp; indie</option><option value="dance">Dance &amp; electronic</option><option value="latin">Latin</option><option value="classic">Classics &amp; Christmas</option><option value="india">Indian film music</option><option value="mine">Your artists</option>
 </select></label>
@@ -135,10 +136,11 @@ let mine=[],st=null;
 function parseNum(s){s=String(s).toLowerCase().replace(/[,\s]/g,'');const m=s.match(/^(\d*\.?\d+)(k|m|bn|b)?$/);if(!m)return NaN;let n=parseFloat(m[1]);const u=m[2];if(u==='k')n*=1e3;else if(u==='m')n*=1e6;else if(u)n*=1e9;return Math.round(n)}
 
 function pools(){
-  let ar=st.genre==='mine'?mine.slice():st.genre==='all'?A.concat(mine):A.filter(a=>a.g===st.genre);
+  const lv=+st.level||0,AA=lv?A.slice(0,lv):A,SS=lv?S.slice(0,lv):S;
+  let ar=st.genre==='mine'?mine.slice():st.genre==='all'?AA.concat(mine):AA.filter(a=>a.g===st.genre);
   if(ar.length<2)ar=A.concat(mine);
   const dec=s=>st.decade==='all'||Math.floor(s.y/10)*10===+st.decade;
-  let so=S.filter(s=>dec(s)&&(st.genre==='all'||st.genre==='mine'||s.g===st.genre));
+  let so=SS.filter(s=>dec(s)&&(st.genre==='all'||st.genre==='mine'||s.g===st.genre));
   if(so.length<4)so=S.filter(dec);
   if(so.length<4)so=S.slice();
   return{ar,so}}
@@ -163,16 +165,16 @@ function makeQ(){
 function readSettings(){
   const names=$('players').value.split(',').map(s=>s.trim()).filter(Boolean).slice(0,12);
   const kinds=[...document.querySelectorAll('#kinds input:checked')].map(i=>i.value);
-  return{names:names.length?names:['Player 1'],kinds:kinds.length?kinds:['listen'],genre:$('genre').value,decade:$('decade').value,nq:+$('nq').value}}
+  return{names:names.length?names:['Player 1'],kinds:kinds.length?kinds:['listen'],genre:$('genre').value,level:$('level').value,decade:$('decade').value,nq:+$('nq').value}}
 
 function applySettings(s){
   if(Array.isArray(s.names))$('players').value=s.names.join(', ');
   if(Array.isArray(s.kinds))document.querySelectorAll('#kinds input').forEach(i=>i.checked=s.kinds.includes(i.value));
-  for(const k of['genre','decade','nq'])if(s[k]!=null)$(k).value=String(s[k])}
+  for(const k of['genre','level','decade','nq'])if(s[k]!=null)$(k).value=String(s[k])}
 
 function newGame(){
   const s=readSettings();lsSet('gtn-settings',s);
-  st={players:s.names.map(n=>({n,p:0})),kinds:s.kinds,genre:s.genre,decade:s.decade,nq:s.nq,qi:0,turn:0,used:[],q:null,ans:null,done:false};
+  st={players:s.names.map(n=>({n,p:0})),kinds:s.kinds,genre:s.genre,level:s.level,decade:s.decade,nq:s.nq,qi:0,turn:0,used:[],q:null,ans:null,done:false};
   const{ar,so}=pools();
   $('pool').textContent=`${ar.length} artists and ${so.length} songs in play`;
   st.q=makeQ();render()}
