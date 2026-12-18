@@ -32,6 +32,10 @@ UA = "music-quiz-nightly/1.1 (+https://github.com/tommyg-beep/Music-Quiz)"
 MAX_ARTISTS = 5000  # effectively "everything kworb lists"
 MAX_SONGS = 5000
 LOOKUP_BUDGET_S = float(os.environ.get("GENRE_BUDGET_MIN", "50")) * 60
+ARTIST_SONGS = DATA / "artist-songs.json"
+ARTIST_PAGES_TOP = int(os.environ.get("ARTIST_PAGES_TOP", "1000"))  # artists whose own song lists we keep
+ARTIST_PAGES_REFRESH = 250  # existing song lists refreshed per night (oldest first)
+ARTIST_PAGES_BUDGET_S = float(os.environ.get("ARTIST_PAGES_BUDGET_MIN", "25")) * 60
 RETRY_BLANK_AFTER_DAYS = 90
 DZ = "https://api.deezer.com/"
 SPOTIFY_ID = re.compile(r"artist/([0-9A-Za-z]{22})")
@@ -196,6 +200,51 @@ def lookup(sid, name):
     return str(a["id"]), (max(score, key=score.get) if score else "")
 
 
+def artist_top_songs(sid):
+    """An artist's songs from kworb: up to 10 as lead artist plus up to 3 features, as [title, streams, featured]."""
+    p = Rows()
+    p.feed(fetch(f"https://kworb.net/spotify/artist/{sid}_songs.html"))
+    out = []
+    for row in p.rows:
+        if len(row) < 2 or not any("/track/" in h for h in row[0][1]) or not NUM.match(row[1][0]):
+            continue
+        t = row[0][0]
+        feat = t.startswith("*")
+        out.append([t.lstrip("* ").strip(), int(row[1][0].replace(",", "")), 1 if feat else 0])
+    out.sort(key=lambda x: -x[1])
+    return sorted([x for x in out if not x[2]][:10] + [x for x in out if x[2]][:3], key=lambda x: -x[1])
+
+
+def update_artist_songs(artists, today):
+    data = json.loads(ARTIST_SONGS.read_text("utf8")) if ARTIST_SONGS.exists() else {}
+    names = {x["n"] for x in artists}
+    data = {k: v for k, v in data.items() if k in names}
+    top = [x for x in artists[:ARTIST_PAGES_TOP] if x["id"]]
+    missing = [x for x in top if x["n"] not in data]
+    oldest = sorted((x for x in top if x["n"] in data), key=lambda x: data[x["n"]].get("d", ""))[:ARTIST_PAGES_REFRESH]
+    start, done, empty = time.time(), 0, 0
+    for x in missing + oldest:
+        if time.time() - start > ARTIST_PAGES_BUDGET_S:
+            break
+        time.sleep(1.0)  # be gentle with kworb
+        try:
+            s = artist_top_songs(x["id"])
+        except Exception as e:
+            print(f"Stopping artist song lists: {e}", file=sys.stderr)
+            break
+        done += 1
+        if not s:
+            empty += 1
+            if done >= 5 and empty == done:
+                print("Stopping artist song lists: pages have no songs (layout changed?)", file=sys.stderr)
+                break
+            continue
+        data[x["n"]] = {"d": today.isoformat(), "s": s}
+    ARTIST_SONGS.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), "utf8")
+    print(f"Artist song lists: fetched {done} this run; {len(data)} artists stored; "
+          f"{len([x for x in top if x['n'] not in data])} of the top {len(top)} still to fetch.")
+
+
 def main():
     today = date.today()
     exclude = {norm(x) for x in (META / "exclude.txt").read_text("utf8").splitlines() if x.strip()}
@@ -289,6 +338,8 @@ def main():
             json.dumps({"updated": today.isoformat(), "source": "kworb.net", name: rows}, ensure_ascii=False, separators=(",", ":")),
             "utf8",
         )
+
+    update_artist_songs(artists, today)
 
     left = len([1 for sid, n in queue if sid not in cache])
     print(f"Updated {len(out_a)} artists and {len(out_s)} songs ({sum(1 for s in out_s if s['y'])} with release year).")

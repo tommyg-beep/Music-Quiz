@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Guess the Numbers</title>
-<meta name="claude:search" content="A music quiz game built on real Spotify numbers. Players take turns guessing artists' monthly listeners, picking which song has more streams, putting songs in chart order, picking the top 5 in a genre and guessing release years, with a running scoreboard. Bold orange and blue game screen, like a pub quiz or a higher-or-lower game.">
+<meta name="claude:search" content="A music quiz game built on real Spotify numbers. Players take turns guessing artists' monthly listeners, picking which song has more streams, putting songs in chart order, picking the top 5 in a genre and guessing release years, plus an artist search with listener figures, top songs and a quiz on any one artist, with a running scoreboard. Bold orange and blue game screen, like a pub quiz or a higher-or-lower game.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -74,6 +74,27 @@ input[type=range]{width:100%;accent-color:var(--or);height:44px;margin:0}
 </main>
 
 <style>
+#look{margin-top:32px}
+#look h2{font-size:clamp(26px,4vw,34px);margin-bottom:12px}
+.srch{display:flex;flex-wrap:wrap;gap:10px}
+.srch input{flex:1 1 240px;padding:10px 12px;border:2px solid var(--line);border-radius:10px;background:var(--bg);min-height:48px}
+#card{margin-top:14px}
+.acard{background:var(--card);border-radius:18px;padding:clamp(16px,3vw,28px);display:grid;gap:14px}
+.acard h3{font-family:"Archivo Black",sans-serif;font-weight:400;font-size:clamp(26px,4vw,38px);margin:0;line-height:1.05}
+.stat{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:baseline}
+.stat .big{font-size:clamp(32px,6vw,46px);color:var(--bl)}
+.tops{margin:4px 0 0;padding-left:1.8em;display:grid;gap:6px}
+.tops li span{color:var(--mut);white-space:nowrap}
+.cands{display:flex;flex-wrap:wrap;gap:8px}
+</style>
+<section class="wrap" id="look">
+<h2>Look up an artist</h2>
+<form class="srch" id="sf"><input id="sq" list="names" placeholder="Type an artist, e.g. Arctic Monkeys" autocomplete="off" aria-label="Artist name"><button class="go" type="submit">Search</button></form>
+<datalist id="names"></datalist>
+<div id="card" aria-live="polite"></div>
+</section>
+
+<style>
 #setup{margin-top:28px;padding-bottom:40px}
 details{border-top:2px solid var(--line);padding:4px 0}
 summary{cursor:pointer;font-weight:700;min-height:48px;display:flex;align-items:center}
@@ -122,8 +143,8 @@ legend{font-weight:600;margin-bottom:4px;padding:0}
 {
 const $=i=>document.getElementById(i);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let A=[],S=[];
-const LAB={listen:'Monthly listeners',hlA:'Higher or lower',hlS:'Higher or lower',ord:'Chart order',year:'Release year',top5:'Genre top 5'};
+let A=[],S=[],AS=null;
+const LAB={listen:'Monthly listeners',hlA:'Higher or lower',hlS:'Higher or lower',ord:'Chart order',year:'Release year',top5:'Genre top 5',sguess:'Song streams'};
 const GL={pop:'pop',hiphop:'hip-hop & R&B',rock:'rock & indie',dance:'dance & electronic',latin:'Latin',classic:'classics & Christmas',india:'Indian film music',country:'country'};
 const lsGet=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -131,8 +152,8 @@ const full=n=>n.toLocaleString('en-GB');
 const fmt=n=>n>=1e9?(n/1e9).toFixed(2)+'bn':n>=1e6?(n/1e6).toFixed(n>=1e8?0:1)+'M':n>=1e3?Math.round(n/1e3)+'k':String(n);
 const LO=3,HI=Math.log10(1.5e8);
 const sig=n=>{const p=10**Math.max(0,Math.floor(Math.log10(n))-2);return Math.round(n/p)*p};
-const fromR=r=>sig(10**(LO+r/1000*(HI-LO)));
-const toR=n=>Math.round((Math.log10(Math.max(n,1000))-LO)/(HI-LO)*1000);
+const fromR=(r,lo=LO,hi=HI)=>sig(10**(lo+r/1000*(hi-lo)));
+const toR=(n,lo=LO,hi=HI)=>Math.round((Math.log10(Math.max(n,10**lo))-lo)/(hi-lo)*1000);
 let mine=[],st=null;
 
 function parseNum(s){s=String(s).toLowerCase().replace(/[,\s]/g,'');const m=s.match(/^(\d*\.?\d+)(k|m|bn|b)?$/);if(!m)return NaN;let n=parseFloat(m[1]);const u=m[2];if(u==='k')n*=1e3;else if(u==='m')n*=1e6;else if(u)n*=1e9;return Math.round(n)}
@@ -173,6 +194,7 @@ function makeTop5(){
   return null}
 
 function makeQ(){
+  if(st.seq)return st.seq[st.qi];
   const{ar,so}=pools();let k=st.kinds[Math.floor(Math.random()*st.kinds.length)];
   if(k==='top5'){const t=makeTop5();if(t)return t;k=st.kinds.find(x=>x!=='top5')||'ord'}
   const ak=a=>'a:'+a.n,sk=s=>'s:'+s.a+'|'+s.t;
@@ -206,9 +228,11 @@ function off(g,v){const r=g/v;if(Math.abs(r-1)<0.05)return'spot on';
 
 function res(body){return`<div class="res"><div class="big pts">+${st.ans.pts} points</div>${body}<div class="row"><span class="spacer"></span><button class="go" data-act="next">${st.qi+1>=st.nq?'See results':'Next question'}</button></div></div>`}
 
+const best=items=>items.reduce((b,x,i)=>x.v>items[b].v?i:b,0);
+const RANGE={listen:[3,Math.log10(1.5e8),2e7],streams:[5,Math.log10(8e9),5e8]};
 function guessBox(yr){return yr
   ?`<div class="guess"><div class="big val" id="gv">2010</div><input type="range" id="gr" min="1960" max="2026" value="2010" aria-label="Your guess"><div class="row"><input type="number" id="gt" min="1950" max="2026" placeholder="or type a year" aria-label="Type a year"><button class="go" data-act="lock">Lock in</button></div></div>`
-  :`<div class="guess"><div class="big val" id="gv">20.0M</div><input type="range" id="gr" min="0" max="1000" value="${toR(2e7)}" aria-label="Your guess"><div class="row"><input type="text" id="gt" inputmode="decimal" placeholder="or type, e.g. 45m or 800k" aria-label="Type a guess"><button class="go" data-act="lock">Lock in</button></div></div>`}
+  :`<div class="guess"><div class="big val" id="gv">${fmt(st.q.k==='sguess'?5e8:2e7)}</div><input type="range" id="gr" min="0" max="1000" value="${st.q.k==='sguess'?toR(5e8,...RANGE.streams):toR(2e7)}" aria-label="Your guess"><div class="row"><input type="text" id="gt" inputmode="decimal" placeholder="or type, e.g. 45m or 800k" aria-label="Type a guess"><button class="go" data-act="lock">Lock in</button></div></div>`}
 
 function render(){
   $('score').innerHTML=st.players.map((p,i)=>`<span class="pl${i===st.turn&&!st.done?' on':''}">${esc(p.n)} <b>${p.p}</b></span>`).join('');
@@ -216,7 +240,7 @@ function render(){
   if(st.done){
     const r=[...st.players].sort((a,b)=>b.p-a.p);
     const tie=r.length>1&&r[0].p===r[1].p;
-    P.innerHTML=`<div class="kind"><span>Game over</span></div><h2 class="q">${r.length===1?'You scored '+r[0].p:tie?'It’s a tie!':esc(r[0].n)+' wins'}</h2><ol class="final">${r.map(p=>`<li><span>${esc(p.n)}</span><b>${p.p}</b></li>`).join('')}</ol><div class="row"><button class="go" data-act="again">Play again</button></div>`;
+    P.innerHTML=`<div class="kind"><span>Game over${st.artist?' · '+esc(st.artist)+' quiz':''}</span></div><h2 class="q">${r.length===1?'You scored '+r[0].p:tie?'It’s a tie!':esc(r[0].n)+' wins'}</h2><ol class="final">${r.map(p=>`<li><span>${esc(p.n)}</span><b>${p.p}</b></li>`).join('')}</ol><div class="row"><button class="go" data-act="again">${st.artist?'Play this artist again':'Play again'}</button>${st.artist?'<button data-act="mixed">Back to the mixed quiz</button>':''}</div>`;
     return}
   const q=st.q,a=st.ans;
   let h=`<div class="kind"><span>Question ${st.qi+1} of ${st.nq} · ${LAB[q.k]}</span><span>${esc(st.players[st.turn].n)}’s turn</span></div>`;
@@ -224,11 +248,11 @@ function render(){
     h+=`<h2 class="q">How many monthly listeners does ${esc(q.a.n)} have on Spotify?<small>Unique listeners over the last 28 days</small></h2>`;
     h+=a?res(`<p>Actual: <b>${fmt(q.a.v)}</b> (${full(q.a.v)})</p><p>Guess: ${fmt(a.g)}, ${off(a.g,q.a.v)}.</p>`):guessBox(false)}
   else if(q.k==='hlA'||q.k==='hlS'){
-    const isA=q.k==='hlA',w=q.items[0].v>=q.items[1].v?0:1;
-    h+=`<h2 class="q">${isA?'Who has more monthly listeners on Spotify?':'Which song has more all-time Spotify streams?'}</h2><div class="duo">`+
+    const isA=q.k==='hlA',w=best(q.items);
+    h+=`<h2 class="q">${q.title?esc(q.title):isA?'Who has more monthly listeners on Spotify?':'Which song has more all-time Spotify streams?'}</h2><div class="duo">`+
       q.items.map((x,i)=>{const cls=a?(i===w?' right':a.c===i?' wrong':''):'';
         return`<button class="pick${cls}" data-act="hl" data-i="${i}"${a?' disabled':''}><span class="t">${esc(isA?x.n:x.t)}</span>${isA?'':`<span class="s">${esc(x.a)}</span>`}${a?`<span class="n">${fmt(x.v)}${isA?' listeners':' streams'}</span>`:''}</button>`}).join('')+`</div>`;
-    if(a)h+=res(`<p>${a.pts?'Correct.':'Not this time.'} The gap is ${fmt(Math.abs(q.items[0].v-q.items[1].v))}.</p>`)}
+    if(a)h+=res(`<p>${a.pts?'Correct.':'Not this time.'}${q.items.length===2?` The gap is ${fmt(Math.abs(q.items[0].v-q.items[1].v))}.`:''}</p>`)}
   else if(q.k==='ord'){
     h+=`<h2 class="q">Put these in order, most streamed first<small>All-time Spotify streams. Tap them in order; tap again to undo.</small></h2>`;
     if(!a){
@@ -238,6 +262,9 @@ function render(){
       const right=[...q.items].sort((x,y)=>y.v-x.v);
       h+=`<div class="duo">`+right.map((x,r)=>{const yp=q.sel.indexOf(q.items.indexOf(x));return`<div class="pick ord ${yp===r?'right':'wrong'}"><i>${r+1}</i><span class="t">${esc(x.t)}</span><span class="s">${esc(x.a)} · you put ${yp+1}</span><span class="n">${fmt(x.v)} streams</span></div>`}).join('')+`</div>`+
         res(`<p>${a.n} of 4 in the right place.</p>`)}}
+  else if(q.k==='sguess'){
+    h+=`<h2 class="q">How many Spotify streams does “${esc(q.s.t)}” by ${esc(q.s.a)} have?<small>All-time streams</small></h2>`;
+    h+=a?res(`<p>Actual: <b>${fmt(q.s.v)}</b> (${full(q.s.v)})</p><p>Guess: ${fmt(a.g)}, ${off(a.g,q.s.v)}.</p>`):guessBox(false)}
   else if(q.k==='top5'){
     const isA=q.w==='artists',nm=x=>esc(isA?x.n:x.t),sub=x=>isA?'':`<span class="s">${esc(x.a)}</span>`,unit=isA?'listeners':'streams';
     h+=`<h2 class="q">Pick the top 5 ${GL[q.g]} ${isA?'artists':'songs'}<small>${isA?'By Spotify monthly listeners':'By all-time Spotify streams'}. Three of these eight aren’t in the top 5.</small></h2>`;
@@ -256,18 +283,19 @@ function render(){
 
 function bind(){
   const gr=$('gr'),gt=$('gt'),gv=$('gv');if(!gr)return;
-  const yr=st.q.k==='year';st.g=yr?2010:2e7;
-  gr.addEventListener('input',()=>{st.g=yr?+gr.value:fromR(+gr.value);gv.textContent=yr?st.g:fmt(st.g);gt.value=''});
-  gt.addEventListener('input',()=>{const n=yr?parseInt(gt.value,10):parseNum(gt.value);if(n>0){st.g=n;gv.textContent=yr?n:fmt(n);gr.value=yr?n:toR(n)}});
+  const yr=st.q.k==='year',[lo,hi,start]=st.q.k==='sguess'?RANGE.streams:RANGE.listen;st.g=yr?2010:start;
+  gr.addEventListener('input',()=>{st.g=yr?+gr.value:fromR(+gr.value,lo,hi);gv.textContent=yr?st.g:fmt(st.g);gt.value=''});
+  gt.addEventListener('input',()=>{const n=yr?parseInt(gt.value,10):parseNum(gt.value);if(n>0){st.g=n;gv.textContent=yr?n:fmt(n);gr.value=yr?n:toR(n,lo,hi)}});
   gt.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();act('lock')}})}
 
 function act(x,i){
   const q=st.q;
   if(x==='lock'){
     const g=st.g;if(!(g>0))return;
-    const pts=q.k==='year'?Math.max(0,100-20*Math.abs(g-q.s.y)):Math.max(0,Math.round(100*(1-Math.abs(Math.log(g/q.a.v))/Math.log(2))));
+    const target=q.k==='sguess'?q.s.v:q.a&&q.a.v;
+    const pts=q.k==='year'?Math.max(0,100-20*Math.abs(g-q.s.y)):Math.max(0,Math.round(100*(1-Math.abs(Math.log(g/target))/Math.log(2))));
     st.ans={g,pts};st.players[st.turn].p+=pts}
-  else if(x==='hl'){const w=q.items[0].v>=q.items[1].v?0:1,pts=i===w?50:0;st.ans={c:i,pts};st.players[st.turn].p+=pts}
+  else if(x==='hl'){const w=best(q.items),pts=i===w?50:0;st.ans={c:i,pts};st.players[st.turn].p+=pts}
   else if(x==='ord'){const p=q.sel.indexOf(i);if(p>=0)q.sel.splice(p,1);else if(q.sel.length<4)q.sel.push(i)}
   else if(x==='clr')q.sel=[];
   else if(x==='t5'){const p=q.sel.indexOf(i);if(p>=0)q.sel.splice(p,1);else if(q.sel.length<5)q.sel.push(i)}
@@ -277,7 +305,8 @@ function act(x,i){
     q.sel.forEach((idx,pos)=>{if(right[pos]===q.items[idx])n++});
     st.ans={n,pts:n*25};st.players[st.turn].p+=n*25}
   else if(x==='next'){st.qi++;st.ans=null;if(st.qi>=st.nq)st.done=true;else{st.turn=(st.turn+1)%st.players.length;st.q=makeQ()}}
-  else if(x==='again'){newGame();return}
+  else if(x==='mixed'){newGame();return}
+  else if(x==='again'){if(st.artist)artistQuiz(st.artist);else newGame();return}
   render();
   if(x==='next'||x==='lock'||x==='hl'||x==='lockOrd'||x==='lockT5'){const p=$('play');if(p.getBoundingClientRect().top<0)p.scrollIntoView({block:'start'})}}
 
@@ -291,6 +320,59 @@ $('saveMine').addEventListener('click',()=>{
     if(m&&m[1].trim()&&v>0)out.push({n:m[1].trim(),v,g:'mine'});else bad.push(l)});
   mine=out;lsSet('gtn-mine',mine);
   $('mineMsg').textContent=`Saved ${out.length} artist${out.length===1?'':'s'}.`+(bad.length?` Couldn't read: ${bad.slice(0,3).join('; ')}${bad.length>3?'…':''}`:'')+' Start a new game to use them.'});
+
+// ---- Artist search ---------------------------------------------------------
+async function loadAS(){
+  if(AS)return AS;
+  try{const r=await fetch('data/artist-songs.json',{cache:'no-cache'});AS=r.ok?await r.json():{}}catch(e){AS={}}
+  return AS}
+const lc=s=>String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'');
+function allArtists(){return A.concat(mine.filter(m=>!A.some(a=>a.n===m.n)))}
+function songsFor(name){
+  const e=AS&&AS[name];
+  if(e&&e.s&&e.s.length)return{full:true,list:e.s.map(([t,v,f])=>({a:name,t,v,f:!!f}))};
+  return{full:false,list:S.filter(s=>s.a===name).map(s=>({a:s.a,t:s.t,v:s.v,f:false}))}}
+
+async function search(qs){
+  const c=$('card'),k=lc(qs);if(!k){c.innerHTML='';return}
+  const all=allArtists();
+  let hit=all.find(a=>lc(a.n)===k);
+  if(!hit){
+    const m=all.filter(a=>lc(a.n).startsWith(k)).concat(all.filter(a=>!lc(a.n).startsWith(k)&&lc(a.n).includes(k))).slice(0,8);
+    if(m.length===1)hit=m[0];
+    else{c.innerHTML=m.length?`<p>Did you mean:</p><div class="cands">${m.map(a=>`<button data-name="${esc(a.n)}">${esc(a.n)}</button>`).join('')}</div>`
+      :`<p>No match for “${esc(qs)}”. The list covers the ${full(A.length)} artists with the most Spotify monthly listeners${mine.length?', plus your own artists':''}.</p>`;return}}
+  c.innerHTML='<p>Loading…</p>';await loadAS();showArtist(hit)}
+
+function showArtist(a){
+  const rank=A.indexOf(a)+1,{full:fl,list}=songsFor(a.n),lead=list.filter(s=>!s.f);
+  const songNote=fl?'':`<p class="note">Only songs from the overall top ${full(S.length)} are shown for this artist.</p>`;
+  $('card').innerHTML=`<div class="acard"><h3>${esc(a.n)}</h3>
+    <div class="row"><button class="go" data-quiz="${esc(a.n)}">Quiz on ${esc(a.n)}</button><span class="note">${lead.length>=4?'Monthly listeners, their biggest songs and chart order':'Monthly listeners only: not enough songs on record for song questions'}</span></div>
+    <details><summary>Show the answers</summary>
+      <div class="stat"><span class="big">${fmt(a.v)}</span><span>monthly listeners (${full(a.v)})${rank?` · #${rank} on Spotify`:''}${a.g&&GL[a.g]?' · '+GL[a.g]:''}</span></div>
+      ${list.length?`<p style="margin:12px 0 0;font-weight:700">Most-streamed songs</p><ol class="tops">${list.map(s=>`<li>${esc(s.t)}${s.f?' <span>(featured)</span>':''} <span>· ${fmt(s.v)} streams</span></li>`).join('')}</ol>`:'<p>No songs on record for this artist yet.</p>'}
+      ${songNote}
+    </details></div>`}
+
+function artistQuiz(name){
+  const a=allArtists().find(x=>x.n===name);if(!a)return;
+  const so=songsFor(name).list.filter(s=>!s.f).sort((x,y)=>y.v-x.v);
+  const seq=[{k:'listen',a}];
+  if(so.length>=4){
+    const top10=so.slice(0,10);
+    seq.push({k:'hlS',items:shuffle([so[0],...shuffle(so.slice(1,10)).slice(0,3)]),title:`Which is ${/s$/i.test(name)?name+'’':name+'’s'} most-streamed song?`});
+    seq.push({k:'ord',items:shuffle(top10.slice()).slice(0,4),sel:[]});
+    seq.push({k:'hlS',items:shuffle(top10.slice()).slice(0,2),title:`Which ${name} song has more streams?`});
+    seq.push({k:'sguess',s:so[0]});}
+  const s=readSettings();
+  st={players:s.names.map(n=>({n,p:0})),kinds:s.kinds,genre:s.genre,level:s.level,decade:s.decade,nq:seq.length,qi:0,turn:0,used:[],q:seq[0],ans:null,done:false,seq,artist:name};
+  render();$('play').scrollIntoView({block:'start'})}
+
+$('sf').addEventListener('submit',e=>{e.preventDefault();search($('sq').value)});
+$('card').addEventListener('click',async e=>{
+  const c=e.target.closest('[data-name]');if(c){$('sq').value=c.dataset.name;search(c.dataset.name);return}
+  const q=e.target.closest('[data-quiz]');if(q){await loadAS();artistQuiz(q.dataset.quiz)}});
 
 function boot(d){
   const s=lsGet('gtn-settings');if(s)applySettings(s);
@@ -308,7 +390,8 @@ async function load(){
     $('updated').textContent=isNaN(d)?String(ja.updated):d.toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'});
     return true
   }catch(e){$('play').innerHTML='<p>Couldn’t load the quiz data. Check your connection and refresh the page.</p>';return false}}
-load().then(ok=>{if(ok)boot({})});
+load().then(ok=>{if(!ok)return;boot({});
+  $('names').innerHTML=allArtists().map(a=>`<option value="${esc(a.n)}">`).join('')});
 }
 </script>
 </body>
