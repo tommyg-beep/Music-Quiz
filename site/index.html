@@ -231,10 +231,10 @@ function off(g,v){const r=g/v;if(Math.abs(r-1)<0.05)return'spot on';
 function res(body){return`<div class="res"><div class="big pts">+${st.ans.pts} points</div>${body}<div class="row"><span class="spacer"></span><button class="go" data-act="next">${st.qi+1>=st.nq?'See results':'Next question'}</button></div></div>`}
 
 const best=items=>items.reduce((b,x,i)=>x.v>items[b].v?i:b,0);
-const RANGE={listen:[3,Math.log10(1.5e8),2e7],streams:[5,Math.log10(8e9),5e8]};
+const RANGE={listen:[3,Math.log10(1.5e8),5e6],streams:[5,Math.log10(8e9),5e8]};
 function guessBox(yr){return yr
   ?`<div class="guess"><div class="big val" id="gv">2010</div><input type="range" id="gr" min="1960" max="2026" value="2010" aria-label="Your guess"><div class="row"><input type="number" id="gt" min="1950" max="2026" placeholder="or type a year" aria-label="Type a year"><button class="go" data-act="lock">Lock in</button></div></div>`
-  :`<div class="guess"><div class="big val" id="gv">${fmt(st.q.k==='sguess'?5e8:2e7)}</div><input type="range" id="gr" min="0" max="1000" value="${st.q.k==='sguess'?toR(5e8,...RANGE.streams):toR(2e7)}" aria-label="Your guess"><div class="row"><input type="text" id="gt" inputmode="decimal" placeholder="or type, e.g. 45m or 800k" aria-label="Type a guess"><button class="go" data-act="lock">Lock in</button></div></div>`}
+  :`<div class="guess"><div class="big val" id="gv">${fmt(st.q.k==='sguess'?5e8:5e6)}</div><input type="range" id="gr" min="0" max="1000" value="${st.q.k==='sguess'?toR(5e8,...RANGE.streams):toR(5e6)}" aria-label="Your guess"><div class="row"><input type="text" id="gt" inputmode="decimal" placeholder="or type, e.g. 45m or 800k" aria-label="Type a guess"><button class="go" data-act="lock">Lock in</button></div></div>`}
 
 function render(){
   $('score').innerHTML=st.players.map((p,i)=>`<span class="pl${i===st.turn&&!st.done?' on':''}">${esc(p.n)} <b>${p.p}</b></span>`).join('');
