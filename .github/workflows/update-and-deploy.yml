@@ -1,0 +1,54 @@
+name: Update Spotify figures and deploy
+
+on:
+  schedule:
+    - cron: "23 4 * * *" # every night, 04:23 UTC
+  workflow_dispatch: # "Run workflow" button on the Actions tab
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  update-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # If kworb is down or has changed, this step fails but the site still
+      # deploys with the last good figures.
+      - name: Fetch latest Spotify figures
+        id: update
+        continue-on-error: true
+        run: python scripts/update_data.py
+
+      - name: Save updated figures
+        if: steps.update.outcome == 'success'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add site/data
+          git diff --cached --quiet || { git commit -m "Update Spotify figures $(date -u +%F)" && git push; }
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4

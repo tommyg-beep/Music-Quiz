@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guess the Numbers</title>
+<meta name="claude:search" content="A music quiz game built on real Spotify numbers. Players take turns guessing artists' monthly listeners, picking which song has more streams, putting songs in chart order and guessing release years, with a running scoreboard. Bold orange and blue game screen, like a pub quiz or a higher-or-lower game.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#121212);--ink:light-dark(#141414,#f3f3f3);--mut:light-dark(#5b5b5b,#a9a9a9);--card:light-dark(#f2f3f7,#1e1f24);--line:light-dark(#d9dbe2,#34353c);--or:#ff5a1f;--bl:light-dark(#2747ff,#8796ff);--on:light-dark(#fff,#121212);--yl:#ffd23f;--ok:light-dark(#0a7a3b,#5fd38d);--bad:light-dark(#c4161c,#ff7b7f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:"Archivo Black",Impact,sans-serif;font-weight:400;line-height:1.05;margin:0}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+button{cursor:pointer;min-height:44px;border-radius:10px;border:2px solid var(--ink);background:var(--bg);padding:8px 18px;font-weight:700}
+button:disabled{cursor:default}
+:focus-visible{outline:3px solid var(--bl);outline-offset:2px}
+.wrap{max-width:1000px;margin:0 auto;padding:0 16px}
+code{overflow-wrap:anywhere}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--or);color:#141414;padding:22px 0 18px}
+header .wrap{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:8px 24px}
+header h1{font-size:clamp(34px,6vw,50px)}
+header p{margin:0;font-weight:600;max-width:44ch}
+</style>
+<header><div class="wrap"><h1>Guess the Numbers</h1><p>The Spotify music quiz: monthly listeners, all-time streams, chart order and release years.</p></div></header>
+
+<style>
+#score{display:flex;flex-wrap:wrap;gap:8px;padding:16px 0 12px}
+.pl{display:flex;gap:10px;align-items:center;padding:6px 14px;border-radius:999px;background:var(--card);font-weight:600}
+.pl b{font-family:"Archivo Black",sans-serif;font-weight:400}
+.pl.on{background:var(--bl);color:var(--on)}
+#play{background:var(--card);border-radius:18px;padding:clamp(18px,4vw,36px);min-height:420px;display:flex;flex-direction:column;gap:20px}
+.kind{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;font-weight:700;color:var(--mut);font-size:14px}
+.q{font-size:clamp(26px,4.6vw,40px)}
+.q small{display:block;font-family:Inter,sans-serif;font-weight:600;font-size:16px;color:var(--mut);margin-top:10px;line-height:1.4}
+.duo{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
+.pick{min-height:112px;text-align:left;padding:16px 18px;border-radius:14px;background:var(--bg);border:2px solid var(--line);display:flex;flex-direction:column;justify-content:center;gap:4px;color:var(--ink)}
+.pick .t{font-family:"Archivo Black",sans-serif;font-weight:400;font-size:22px;line-height:1.1}
+.pick .s{font-weight:600;color:var(--mut)}
+.pick .n{font-weight:700;font-size:18px}
+.pick.sel{border-color:var(--bl);box-shadow:inset 0 0 0 2px var(--bl)}
+.pick.right{border-color:var(--ok);box-shadow:inset 0 0 0 2px var(--ok)}
+.pick.wrong{border-color:var(--bad);box-shadow:inset 0 0 0 2px var(--bad)}
+.ord{position:relative;padding-left:62px}
+.ord i{position:absolute;left:16px;top:50%;translate:0 -50%;width:32px;height:32px;border-radius:50%;background:var(--line);display:grid;place-items:center;font-style:normal;font-family:"Archivo Black",sans-serif}
+.ord.sel i{background:var(--bl);color:var(--on)}
+.guess{display:grid;gap:10px}
+.val{font-size:clamp(36px,7vw,58px);color:var(--bl)}
+input[type=range]{width:100%;accent-color:var(--or);height:44px;margin:0}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.row input{width:15em;max-width:100%;padding:10px 12px;border:2px solid var(--line);border-radius:10px;background:var(--bg)}
+.go{background:var(--or);border-color:var(--or);color:#141414}
+.go:disabled{opacity:.4}
+.res{border-top:2px solid var(--line);padding-top:18px;display:grid;gap:6px}
+.pts{font-size:30px;color:var(--or)}
+.res p{margin:0}
+.spacer{flex:1}
+.final{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.final li{display:flex;justify-content:space-between;gap:12px;padding:12px 16px;background:var(--bg);border-radius:10px;font-weight:600}
+.final li b{font-family:"Archivo Black",sans-serif;font-weight:400}
+.final li:first-child{background:var(--yl);color:#141414}
+</style>
+<main class="wrap">
+<div id="score" aria-live="polite"></div>
+<section id="play" aria-live="polite"><p>Loading the quiz…</p></section>
+</main>
+
+<style>
+#setup{margin-top:28px;padding-bottom:40px}
+details{border-top:2px solid var(--line);padding:4px 0}
+summary{cursor:pointer;font-weight:700;min-height:48px;display:flex;align-items:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:16px 24px;padding:6px 0 16px}
+label.f{display:grid;gap:6px;font-weight:600;align-content:start}
+label.f input,label.f select,textarea{padding:10px 12px;border:2px solid var(--line);border-radius:10px;background:var(--bg);width:100%}
+fieldset{border:0;padding:0;margin:0}
+legend{font-weight:600;margin-bottom:4px;padding:0}
+.ck{display:flex;gap:10px;align-items:center;min-height:36px}
+.ck input{width:20px;height:20px;accent-color:var(--bl);margin:0}
+.note{font-size:14px;color:var(--mut);margin:8px 0}
+</style>
+<div class="wrap" id="setup">
+<details open><summary>Game settings</summary>
+<div class="grid">
+<label class="f">Players, separated by commas<input id="players" type="text" value="Player 1, Player 2" autocomplete="off"></label>
+<label class="f">Questions per game<select id="nq"><option>5</option><option selected>10</option><option>15</option><option>20</option></select></label>
+<label class="f">Genre<select id="genre">
+<option value="all">All genres</option><option value="pop">Pop</option><option value="hiphop">Hip-hop &amp; R&amp;B</option><option value="rock">Rock &amp; indie</option><option value="dance">Dance &amp; electronic</option><option value="latin">Latin</option><option value="classic">Classics &amp; Christmas</option><option value="india">Indian film music</option><option value="mine">Your artists</option>
+</select></label>
+<label class="f">Song decade<select id="decade">
+<option value="all">Any decade</option><option value="1970">1970s</option><option value="1980">1980s</option><option value="1990">1990s</option><option value="2000">2000s</option><option value="2010">2010s</option><option value="2020">2020s</option>
+</select></label>
+<fieldset id="kinds"><legend>Rounds to include</legend>
+<label class="ck"><input type="checkbox" value="listen" checked>Guess the monthly listeners</label>
+<label class="ck"><input type="checkbox" value="hlA" checked>Higher or lower: artists</label>
+<label class="ck"><input type="checkbox" value="hlS" checked>Higher or lower: song streams</label>
+<label class="ck"><input type="checkbox" value="ord" checked>Chart order: four songs</label>
+<label class="ck"><input type="checkbox" value="year" checked>Guess the release year</label>
+</fieldset>
+</div>
+<div class="row"><button class="go" id="start">Start new game</button><span class="note" id="pool"></span></div>
+<p class="note">Genre applies to artists and songs; decade applies to song rounds. If a filter leaves too few to play with, that round falls back to the full list.</p>
+</details>
+<details><summary>Add your own artists</summary>
+<p class="note">One per line: artist name, then monthly listeners, e.g. <code>Your Band, 12,400</code> or <code>Headliner, 2.3m</code>. Copy the number from the artist's Spotify page. They join the "Guess the monthly listeners" and artist higher-or-lower rounds, and pick "Your artists" as the genre to play only these (good for a festival line-up). Saved in this browser only.</p>
+<textarea id="mine" rows="6" aria-label="Your artists"></textarea>
+<div class="row"><button id="saveMine">Save artists</button><span class="note" id="mineMsg"></span></div>
+</details>
+<p class="note">Spotify figures: monthly listeners and all-time streams from kworb.net, refreshed every night (last update: <span id="updated">loading…</span>). Release years and genres are added by hand, so only songs with a known year appear in year rounds. In December, listener counts are boosted for Christmas artists.</p>
+</div>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let A=[],S=[];
+const LAB={listen:'Monthly listeners',hlA:'Higher or lower',hlS:'Higher or lower',ord:'Chart order',year:'Release year'};
+const lsGet=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
+const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+const full=n=>n.toLocaleString('en-GB');
+const fmt=n=>n>=1e9?(n/1e9).toFixed(2)+'bn':n>=1e6?(n/1e6).toFixed(n>=1e8?0:1)+'M':n>=1e3?Math.round(n/1e3)+'k':String(n);
+const LO=3,HI=Math.log10(1.5e8);
+const sig=n=>{const p=10**Math.max(0,Math.floor(Math.log10(n))-2);return Math.round(n/p)*p};
+const fromR=r=>sig(10**(LO+r/1000*(HI-LO)));
+const toR=n=>Math.round((Math.log10(Math.max(n,1000))-LO)/(HI-LO)*1000);
+let mine=[],st=null;
+
+function parseNum(s){s=String(s).toLowerCase().replace(/[,\s]/g,'');const m=s.match(/^(\d*\.?\d+)(k|m|bn|b)?$/);if(!m)return NaN;let n=parseFloat(m[1]);const u=m[2];if(u==='k')n*=1e3;else if(u==='m')n*=1e6;else if(u)n*=1e9;return Math.round(n)}
+
+function pools(){
+  let ar=st.genre==='mine'?mine.slice():st.genre==='all'?A.concat(mine):A.filter(a=>a.g===st.genre);
+  if(ar.length<2)ar=A.concat(mine);
+  const dec=s=>st.decade==='all'||Math.floor(s.y/10)*10===+st.decade;
+  let so=S.filter(s=>dec(s)&&(st.genre==='all'||st.genre==='mine'||s.g===st.genre));
+  if(so.length<4)so=S.filter(dec);
+  if(so.length<4)so=S.slice();
+  return{ar,so}}
+
+function pick(arr,n,key){
+  const used=new Set(st.used);let c=arr.filter(x=>!used.has(key(x)));
+  if(c.length<n)c=arr.slice();
+  const out=[];
+  while(out.length<n&&c.length)out.push(c.splice(Math.floor(Math.random()*c.length),1)[0]);
+  out.forEach(x=>st.used.push(key(x)));return out}
+
+function makeQ(){
+  const{ar,so}=pools(),k=st.kinds[Math.floor(Math.random()*st.kinds.length)];
+  const ak=a=>'a:'+a.n,sk=s=>'s:'+s.a+'|'+s.t;
+  if(k==='listen')return{k,a:pick(ar,1,ak)[0]};
+  if(k==='hlA')return{k,items:pick(ar,2,ak)};
+  if(k==='hlS')return{k,items:pick(so,2,sk)};
+  if(k==='ord')return{k,items:pick(so,4,sk),sel:[]};
+  const dated=so.filter(s=>s.y>0);
+  return{k,s:pick(dated.length?dated:S.filter(s=>s.y>0),1,sk)[0]}}
+
+function readSettings(){
+  const names=$('players').value.split(',').map(s=>s.trim()).filter(Boolean).slice(0,12);
+  const kinds=[...document.querySelectorAll('#kinds input:checked')].map(i=>i.value);
+  return{names:names.length?names:['Player 1'],kinds:kinds.length?kinds:['listen'],genre:$('genre').value,decade:$('decade').value,nq:+$('nq').value}}
+
+function applySettings(s){
+  if(Array.isArray(s.names))$('players').value=s.names.join(', ');
+  if(Array.isArray(s.kinds))document.querySelectorAll('#kinds input').forEach(i=>i.checked=s.kinds.includes(i.value));
+  for(const k of['genre','decade','nq'])if(s[k]!=null)$(k).value=String(s[k])}
+
+function newGame(){
+  const s=readSettings();lsSet('gtn-settings',s);
+  st={players:s.names.map(n=>({n,p:0})),kinds:s.kinds,genre:s.genre,decade:s.decade,nq:s.nq,qi:0,turn:0,used:[],q:null,ans:null,done:false};
+  const{ar,so}=pools();
+  $('pool').textContent=`${ar.length} artists and ${so.length} songs in play`;
+  st.q=makeQ();render()}
+
+function off(g,v){const r=g/v;if(Math.abs(r-1)<0.05)return'spot on';
+  if(r>1)return r>=2?`${r.toFixed(1)}× too high`:`${Math.round((r-1)*100)}% too high`;
+  return r<=0.5?`${(1/r).toFixed(1)}× too low`:`${Math.round((1-r)*100)}% too low`}
+
+function res(body){return`<div class="res"><div class="big pts">+${st.ans.pts} points</div>${body}<div class="row"><span class="spacer"></span><button class="go" data-act="next">${st.qi+1>=st.nq?'See results':'Next question'}</button></div></div>`}
+
+function guessBox(yr){return yr
+  ?`<div class="guess"><div class="big val" id="gv">2010</div><input type="range" id="gr" min="1960" max="2026" value="2010" aria-label="Your guess"><div class="row"><input type="number" id="gt" min="1950" max="2026" placeholder="or type a year" aria-label="Type a year"><button class="go" data-act="lock">Lock in</button></div></div>`
+  :`<div class="guess"><div class="big val" id="gv">20.0M</div><input type="range" id="gr" min="0" max="1000" value="${toR(2e7)}" aria-label="Your guess"><div class="row"><input type="text" id="gt" inputmode="decimal" placeholder="or type, e.g. 45m or 800k" aria-label="Type a guess"><button class="go" data-act="lock">Lock in</button></div></div>`}
+
+function render(){
+  $('score').innerHTML=st.players.map((p,i)=>`<span class="pl${i===st.turn&&!st.done?' on':''}">${esc(p.n)} <b>${p.p}</b></span>`).join('');
+  const P=$('play');
+  if(st.done){
+    const r=[...st.players].sort((a,b)=>b.p-a.p);
+    const tie=r.length>1&&r[0].p===r[1].p;
+    P.innerHTML=`<div class="kind"><span>Game over</span></div><h2 class="q">${r.length===1?'You scored '+r[0].p:tie?'It’s a tie!':esc(r[0].n)+' wins'}</h2><ol class="final">${r.map(p=>`<li><span>${esc(p.n)}</span><b>${p.p}</b></li>`).join('')}</ol><div class="row"><button class="go" data-act="again">Play again</button></div>`;
+    return}
+  const q=st.q,a=st.ans;
+  let h=`<div class="kind"><span>Question ${st.qi+1} of ${st.nq} · ${LAB[q.k]}</span><span>${esc(st.players[st.turn].n)}’s turn</span></div>`;
+  if(q.k==='listen'){
+    h+=`<h2 class="q">How many monthly listeners does ${esc(q.a.n)} have on Spotify?<small>Unique listeners over the last 28 days</small></h2>`;
+    h+=a?res(`<p>Actual: <b>${fmt(q.a.v)}</b> (${full(q.a.v)})</p><p>Guess: ${fmt(a.g)}, ${off(a.g,q.a.v)}.</p>`):guessBox(false)}
+  else if(q.k==='hlA'||q.k==='hlS'){
+    const isA=q.k==='hlA',w=q.items[0].v>=q.items[1].v?0:1;
+    h+=`<h2 class="q">${isA?'Who has more monthly listeners on Spotify?':'Which song has more all-time Spotify streams?'}</h2><div class="duo">`+
+      q.items.map((x,i)=>{const cls=a?(i===w?' right':a.c===i?' wrong':''):'';
+        return`<button class="pick${cls}" data-act="hl" data-i="${i}"${a?' disabled':''}><span class="t">${esc(isA?x.n:x.t)}</span>${isA?'':`<span class="s">${esc(x.a)}</span>`}${a?`<span class="n">${fmt(x.v)}${isA?' listeners':' streams'}</span>`:''}</button>`}).join('')+`</div>`;
+    if(a)h+=res(`<p>${a.pts?'Correct.':'Not this time.'} The gap is ${fmt(Math.abs(q.items[0].v-q.items[1].v))}.</p>`)}
+  else if(q.k==='ord'){
+    h+=`<h2 class="q">Put these in order, most streamed first<small>All-time Spotify streams. Tap them in order; tap again to undo.</small></h2>`;
+    if(!a){
+      h+=`<div class="duo">`+q.items.map((x,i)=>{const p=q.sel.indexOf(i);return`<button class="pick ord${p>=0?' sel':''}" data-act="ord" data-i="${i}"><i>${p>=0?p+1:''}</i><span class="t">${esc(x.t)}</span><span class="s">${esc(x.a)}</span></button>`}).join('')+
+        `</div><div class="row"><button data-act="clr">Clear</button><button class="go" data-act="lockOrd"${q.sel.length<4?' disabled':''}>Lock in</button></div>`}
+    else{
+      const right=[...q.items].sort((x,y)=>y.v-x.v);
+      h+=`<div class="duo">`+right.map((x,r)=>{const yp=q.sel.indexOf(q.items.indexOf(x));return`<div class="pick ord ${yp===r?'right':'wrong'}"><i>${r+1}</i><span class="t">${esc(x.t)}</span><span class="s">${esc(x.a)} · you put ${yp+1}</span><span class="n">${fmt(x.v)} streams</span></div>`}).join('')+`</div>`+
+        res(`<p>${a.n} of 4 in the right place.</p>`)}}
+  else{
+    h+=`<h2 class="q">What year was “${esc(q.s.t)}” by ${esc(q.s.a)} released?</h2>`;
+    const d=a?Math.abs(a.g-q.s.y):0;
+    h+=a?res(`<p>Released in <b>${q.s.y}</b>. Guess: ${a.g}, ${d===0?'exactly right':d+' year'+(d>1?'s':'')+' out'}.</p><p>${fmt(q.s.v)} all-time streams on Spotify.</p>`):guessBox(true)}
+  P.innerHTML=h;bind()}
+
+function bind(){
+  const gr=$('gr'),gt=$('gt'),gv=$('gv');if(!gr)return;
+  const yr=st.q.k==='year';st.g=yr?2010:2e7;
+  gr.addEventListener('input',()=>{st.g=yr?+gr.value:fromR(+gr.value);gv.textContent=yr?st.g:fmt(st.g);gt.value=''});
+  gt.addEventListener('input',()=>{const n=yr?parseInt(gt.value,10):parseNum(gt.value);if(n>0){st.g=n;gv.textContent=yr?n:fmt(n);gr.value=yr?n:toR(n)}});
+  gt.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();act('lock')}})}
+
+function act(x,i){
+  const q=st.q;
+  if(x==='lock'){
+    const g=st.g;if(!(g>0))return;
+    const pts=q.k==='year'?Math.max(0,100-20*Math.abs(g-q.s.y)):Math.max(0,Math.round(100*(1-Math.abs(Math.log(g/q.a.v))/Math.log(2))));
+    st.ans={g,pts};st.players[st.turn].p+=pts}
+  else if(x==='hl'){const w=q.items[0].v>=q.items[1].v?0:1,pts=i===w?50:0;st.ans={c:i,pts};st.players[st.turn].p+=pts}
+  else if(x==='ord'){const p=q.sel.indexOf(i);if(p>=0)q.sel.splice(p,1);else if(q.sel.length<4)q.sel.push(i)}
+  else if(x==='clr')q.sel=[];
+  else if(x==='lockOrd'){
+    const right=[...q.items].sort((a,b)=>b.v-a.v);let n=0;
+    q.sel.forEach((idx,pos)=>{if(right[pos]===q.items[idx])n++});
+    st.ans={n,pts:n*25};st.players[st.turn].p+=n*25}
+  else if(x==='next'){st.qi++;st.ans=null;if(st.qi>=st.nq)st.done=true;else{st.turn=(st.turn+1)%st.players.length;st.q=makeQ()}}
+  else if(x==='again'){newGame();return}
+  render();
+  if(x==='next'||x==='lock'||x==='hl'||x==='lockOrd'){const p=$('play');if(p.getBoundingClientRect().top<0)p.scrollIntoView({block:'start'})}}
+
+$('play').addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b||b.disabled)return;act(b.dataset.act,+b.dataset.i)});
+$('start').addEventListener('click',()=>{newGame();$('play').scrollIntoView({block:'start'})});
+
+$('saveMine').addEventListener('click',()=>{
+  const out=[],bad=[];
+  $('mine').value.split('\n').map(l=>l.trim()).filter(Boolean).forEach(l=>{
+    const m=l.match(/^(.*?)[,\t]\s*([\d.,\s]+(?:k|m|bn|b)?)\s*$/i),v=m?parseNum(m[2]):NaN;
+    if(m&&m[1].trim()&&v>0)out.push({n:m[1].trim(),v,g:'mine'});else bad.push(l)});
+  mine=out;lsSet('gtn-mine',mine);
+  $('mineMsg').textContent=`Saved ${out.length} artist${out.length===1?'':'s'}.`+(bad.length?` Couldn't read: ${bad.slice(0,3).join('; ')}${bad.length>3?'…':''}`:'')+' Start a new game to use them.'});
+
+function boot(d){
+  const s=lsGet('gtn-settings');if(s)applySettings(s);
+  mine=(lsGet('gtn-mine')||[]).filter(x=>x&&x.n&&x.v>0);
+  $('mine').value=mine.map(m=>`${m.n}, ${m.v}`).join('\n');
+  if(d&&d.st&&d.st.q){st=d.st;render()}else newGame()}
+
+async function load(){
+  try{
+    const[ra,rs]=await Promise.all(['artists','songs'].map(n=>fetch(`data/${n}.json`,{cache:'no-cache'})));
+    if(!ra.ok||!rs.ok)throw new Error('missing data');
+    const ja=await ra.json(),js=await rs.json();
+    A=ja.artists.filter(a=>a&&a.n&&a.v>0);S=js.songs.filter(s=>s&&s.t&&s.v>0);
+    const d=new Date(ja.updated+'T12:00:00');
+    $('updated').textContent=isNaN(d)?String(ja.updated):d.toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'});
+    return true
+  }catch(e){$('play').innerHTML='<p>Couldn’t load the quiz data. Check your connection and refresh the page.</p>';return false}}
+load().then(ok=>{if(ok)boot({})});
+}
+</script>
+</body>
+</html>
