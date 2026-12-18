@@ -5,7 +5,8 @@ too few rows), it exits with an error and leaves the existing data untouched.
 
 Genres come from three places, in this order of priority:
   1. meta/song-meta.csv (songs) and meta/artist-genres.csv (artists): hand-made tags.
-  2. meta/auto-genres.json: genres looked up on MusicBrainz via each artist's Spotify ID.
+  2. meta/auto-genres.json: genres looked up on Deezer (the commonest genre across
+     each artist's albums), stored against the artist's Spotify ID.
      Each run looks up artists it hasn't seen yet, biggest first, within a time budget,
      so the first run or two fill it in and later runs only check newcomers.
   3. Otherwise blank (the quiz leaves those out of genre rounds).
@@ -32,7 +33,7 @@ MAX_ARTISTS = 5000  # effectively "everything kworb lists"
 MAX_SONGS = 5000
 LOOKUP_BUDGET_S = float(os.environ.get("GENRE_BUDGET_MIN", "50")) * 60
 RETRY_BLANK_AFTER_DAYS = 90
-MB = "https://musicbrainz.org/ws/2/"
+DZ = "https://api.deezer.com/"
 SPOTIFY_ID = re.compile(r"artist/([0-9A-Za-z]{22})")
 
 
@@ -108,7 +109,7 @@ def norm(s):
 
 
 # ---- Genre buckets -------------------------------------------------------------
-# Each MusicBrainz genre/tag goes to the first bucket with a matching keyword.
+# Each genre name goes to the first bucket with a matching keyword.
 RULES = [
     ("india", ["filmi", "bollywood", "indian", "tamil", "telugu", "punjabi", "bhangra", "hindi", "desi", "kannada", "malayalam", "sufi", "ghazal"]),
     ("latin", ["latin", "reggaeton", "urbano", "bachata", "salsa", "cumbia", "corrido", "regional mexican", "banda", "norteño", "norteno",
@@ -148,36 +149,51 @@ def bucket(genres, tags):
     return max(order, key=lambda b: (score[b], -order.index(b)))
 
 
-def mb_get(path, params):
-    url = MB + path + "?" + urllib.parse.urlencode({**params, "fmt": "json"})
-    for attempt in range(3):
-        time.sleep(1.1)  # MusicBrainz asks for at most one request a second
+_dz_last = [0.0]
+_dz_genres = {}
+
+
+def dz_get(path, params=None):
+    """Call Deezer's public API, keeping under its limit of 50 requests per 5 seconds."""
+    url = DZ + path + ("?" + urllib.parse.urlencode(params) if params else "")
+    for attempt in range(4):
+        wait = 0.15 - (time.time() - _dz_last[0])
+        if wait > 0:
+            time.sleep(wait)
+        _dz_last[0] = time.time()
         try:
-            return json.loads(fetch(url))
+            d = json.loads(fetch(url))
         except urllib.error.HTTPError as e:
-            if e.code in (400, 404):
-                return None
             if e.code in (429, 503):
                 time.sleep(5 * (attempt + 1))
                 continue
             raise
-    raise RuntimeError("MusicBrainz is not answering")
+        if isinstance(d, dict) and d.get("error"):
+            if d["error"].get("code") == 4:  # quota exceeded: wait and retry
+                time.sleep(5 * (attempt + 1))
+                continue
+            return None
+        return d
+    raise RuntimeError("Deezer is not answering")
 
 
 def lookup(sid, name):
-    """Return (MusicBrainz id, genre bucket) for a Spotify artist."""
-    r = mb_get("url", {"resource": f"https://open.spotify.com/artist/{sid}", "inc": "artist-rels"})
-    for rel in (r or {}).get("relations", []):
-        if rel.get("artist"):
-            mbid = rel["artist"]["id"]
-            a = mb_get("artist/" + mbid, {"inc": "genres tags"}) or {}
-            return mbid, bucket(a.get("genres"), a.get("tags"))
-    q = name.replace('"', "")
-    s = mb_get("artist", {"query": f'artist:"{q}"', "limit": 5}) or {}
-    for a in s.get("artists", []):
-        if norm(a.get("name", "")) == norm(name) and int(a.get("score", 0)) >= 95:
-            return a["id"], bucket([], a.get("tags"))
-    return "", ""
+    """Return (Deezer artist id, genre bucket): the commonest genre across the artist's albums."""
+    if not _dz_genres:
+        for g in (dz_get("genre") or {}).get("data", []):
+            _dz_genres[g["id"]] = g["name"]
+    s = dz_get("search/artist", {"q": name, "limit": 10}) or {}
+    cands = [a for a in s.get("data", []) if norm(a.get("name", "")) == norm(name)]
+    if not cands:
+        return "", ""
+    a = max(cands, key=lambda a: a.get("nb_fan", 0))
+    albums = (dz_get(f"artist/{a['id']}/albums", {"limit": 50}) or {}).get("data", [])
+    score = {}
+    for al in albums:
+        b = bucket_for_tag(_dz_genres.get(al.get("genre_id"), ""))
+        if b:
+            score[b] = score.get(b, 0) + 1
+    return str(a["id"]), (max(score, key=score.get) if score else "")
 
 
 def main():
@@ -252,7 +268,7 @@ def main():
         except Exception as e:  # network trouble: keep what we have, try again tomorrow
             print(f"Stopping genre lookups: {e}", file=sys.stderr)
             break
-        cache[sid] = {"n": name, "g": g, "mb": mbid, "d": today.isoformat()}
+        cache[sid] = {"n": name, "g": g, "dz": mbid, "d": today.isoformat()}
         done += 1
         if done % 100 == 0:
             print(f"  looked up {done} of {len(todo)} artists", flush=True)

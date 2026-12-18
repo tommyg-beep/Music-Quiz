@@ -31,8 +31,8 @@ jobs:
           python-version: "3.12"
 
       # If kworb is down or has changed, this step fails but the site still
-      # deploys with the last good figures. Genre lookups on MusicBrainz take
-      # up to 50 minutes on the first run or two, then only check new artists.
+      # deploys with the last good figures. Genre lookups on Deezer take
+      # a while on the first run, then only check new artists.
       - name: Fetch latest Spotify figures
         id: update
         continue-on-error: true

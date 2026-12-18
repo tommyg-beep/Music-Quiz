@@ -16,7 +16,7 @@ Go to **Actions** → **Update Spotify figures and deploy** → **Run workflow**
 
 ## Genres
 
-Genres come from MusicBrainz, the free open music database: each night the script looks up any artist it hasn't seen before (using their Spotify ID) and stores the answer in `meta/auto-genres.json`. A song takes its main artist's genre. Hand-made tags in the files below always win, so you can correct anything MusicBrainz gets wrong.
+Genres come from Deezer's public API: each night the script looks up any artist it hasn't seen before, takes the commonest genre across their albums, and stores the answer in `meta/auto-genres.json`. A song takes its main artist's genre. Hand-made tags in the files below always win, so you can correct anything MusicBrainz gets wrong.
 
 The "Genre top 5" round only uses a genre when nearly every artist or song ranked above its fifth entry has a known genre, so an untagged entry can't secretly belong in the answer.
 
