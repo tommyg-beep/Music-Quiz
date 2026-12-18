@@ -84,9 +84,6 @@ def main():
     genres = {norm(r["artist"]): r["genre"] for r in csv.DictReader(open(META / "artist-genres.csv", encoding="utf8"))}
     meta = list(csv.DictReader(open(META / "song-meta.csv", encoding="utf8")))
     by_pair = {(norm(m["artist"]), norm(m["title"])): m for m in meta}
-    titles = {}
-    for m in meta:
-        titles.setdefault(norm(m["title"]), []).append(m)
 
     artists, seen = [], set()
     for name, v in rows_with_value(fetch("https://kworb.net/spotify/listeners.html")):
@@ -107,7 +104,7 @@ def main():
         if ka in exclude or "whitenoise" in kt or (ka, kt) in seen:
             continue
         seen.add((ka, kt))
-        m = by_pair.get((ka, kt)) or (titles[kt][0] if len(titles.get(kt, [])) == 1 else None)
+        m = by_pair.get((ka, kt))
         songs.append({"a": a, "t": t, "v": v, "y": int(m["year"]) if m else 0, "g": m["genre"] if m else ""})
         if len(songs) >= MAX_SONGS:
             break
