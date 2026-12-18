@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "site" / "data"
 META = ROOT / "meta"
-UA = "music-quiz-nightly/1.0 (+https://github.com/tommyg-beep/music-quiz)"
+UA = "music-quiz-nightly/1.0 (+https://github.com/tommyg-beep/Music-Quiz)"
 MAX_ARTISTS = 500
 MAX_SONGS = 500
 

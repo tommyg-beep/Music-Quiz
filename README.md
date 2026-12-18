@@ -2,7 +2,7 @@
 
 A quiz game built on real Spotify numbers: guess artists' monthly listeners, play higher-or-lower on listeners and song streams, put songs in chart order, and guess release years.
 
-**Play it:** https://tommyg-beep.github.io/music-quiz/
+**Play it:** https://tommyg-beep.github.io/Music-Quiz/
 
 ## How it works
 
