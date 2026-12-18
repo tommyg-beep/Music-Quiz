@@ -327,11 +327,12 @@ def main():
         return manual.get(norm(name)) or (cache.get(sid) or {}).get("g", "")
 
     out_a = [{"n": x["n"], "v": x["v"], "g": artist_genre(x["id"], x["n"])} for x in artists]
+    by_name = {norm(x["n"]): x["g"] for x in out_a if x["g"]}
     out_s = []
     for s in songs:
         m = meta.get((norm(s["a"]), norm(s["t"])))
         out_s.append({"a": s["a"], "t": s["t"], "v": s["v"], "y": int(m["year"]) if m else 0,
-                      "g": (m["genre"] if m and m["genre"] else artist_genre(s["aid"], s["a"]))})
+                      "g": (m["genre"] if m and m["genre"] else artist_genre(s["aid"], s["a"]) or by_name.get(norm(s["a"]), ""))})
 
     for name, rows in (("artists", out_a), ("songs", out_s)):
         (DATA / f"{name}.json").write_text(
